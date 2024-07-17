@@ -193,7 +193,7 @@ void setup(void) {
   if (personSensor.isPresent()) {
     Serial.println("Person Sensor detected");
     personSensor.enableID(false);
-    //personSensor.enableLED(false);
+    personSensor.enableLED(false);
     personSensor.setMode(PersonSensor::Mode::Continuous);
   } else {
     Serial.println("No Person Sensor was found!");
@@ -812,6 +812,7 @@ uint32_t timeOfLastBlink = 0L, timeToNextBlink = 0L;
 #endif
 
 bool autoMove = true;
+uint16_t prevEyeX, prevEyeY = 511;
 
 void frame(                             // Process motion for a single frame of left or right eye
   uint16_t iScale, uint8_t eyeIndex) {  // Iris scale (0-1023) passed in
@@ -851,8 +852,9 @@ void frame(                             // Process motion for a single frame of 
 
 #else  // Check the person sensor. If no faces are detected, use automous motion
 
-  //if (eyeIndex == 0) {
+  if (eyeIndex == 0) {
     if (personSensor.read()) {
+      //Serial.println("Face Found");
       // Find the closest face that is facing the camera, if any
       int maxSize = 0;
       person_sensor_face_t maxFace{};
@@ -870,23 +872,37 @@ void frame(                             // Process motion for a single frame of 
 
       // If a face was found, look at that face.
       if (maxSize > 0) {
-        // Serial.println("Face Found");
-        // autoMove = false;
-        // uint16_t posX = static_cast<uint16_t>(maxFace.box_left) + (static_cast<uint16_t>(maxFace.box_right) - static_cast<uint16_t>(maxFace.box_left / 2));
-        // uint16_t posY = static_cast<uint16_t>(maxFace.box_top) + (static_cast<uint16_t>(maxFace.box_bottom) - static_cast<uint16_t>(maxFace.box_top / 2));
-        // // Serial.print("posX = "); Serial.println(posX);
-        // // Serial.print("posY = "); Serial.println(posY);
-        // eyeX = map(posX, 0, 255, 0, 1023);
-        // eyeY = map(posY, 0, 255, 0, 1023);
-        // Serial.print("posX = "); Serial.println(posX);
-        // Serial.print("posY = "); Serial.println(posY);
-        // Serial.print("eyeX = "); Serial.println(eyeX);
-        // Serial.print("eyeY = "); Serial.println(eyeY);
+        autoMove = false;
+        uint16_t posX = static_cast<uint16_t>(maxFace.box_left) + ((static_cast<uint16_t>(maxFace.box_right) - static_cast<uint16_t>(maxFace.box_left)) / 2);
+        uint16_t posY = static_cast<uint16_t>(maxFace.box_top) + ((static_cast<uint16_t>(maxFace.box_bottom) - static_cast<uint16_t>(maxFace.box_top)) / 2);
+        //Serial.print("posX = "); Serial.println(posX);
+        //Serial.print("posY = "); Serial.println(posY);
+        prevEyeX = eyeX = map(posX, 0, 255, 1023, 0);
+        prevEyeY = eyeY = map(posY, 0, 255, 1023, 0);
+        //Serial.print("eyeX = "); Serial.println(eyeX);
+        //Serial.print("eyeY = "); Serial.println(eyeY);
+      }
+      else
+      {
+        eyeX = prevEyeX;
+        eyeY = prevEyeY;
       }
     } else if (personSensor.timeSinceFaceDetectedMs() > 5'000 && !autoMove) {
+      //Serial.println("Enabling autoMove");
       autoMove = true;
     }
-  //}
+    else
+    {
+      //Serial.println("No Face Found");
+      eyeX = prevEyeX;
+      eyeY = prevEyeY;
+    }
+  }
+  else
+  {
+    eyeX = prevEyeX;
+    eyeY = prevEyeY;
+  }
 
   if (autoMove) {
     // Autonomous X/Y eye motion
