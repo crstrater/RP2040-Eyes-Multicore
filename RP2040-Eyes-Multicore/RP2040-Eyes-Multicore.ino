@@ -190,10 +190,11 @@ void setup(void) {
 
 #if defined(PERSON_SENSOR)
   Wire.begin();
+  personSensor.enableLED(false);
   if (personSensor.isPresent()) {
     Serial.println("Person Sensor detected");
     personSensor.enableID(false);
-    personSensor.enableLED(false);
+    
     personSensor.setMode(PersonSensor::Mode::Continuous);
   } else {
     Serial.println("No Person Sensor was found!");
@@ -813,6 +814,7 @@ uint32_t timeOfLastBlink = 0L, timeToNextBlink = 0L;
 
 bool autoMove = true;
 uint16_t prevEyeX, prevEyeY = 511;
+uint16_t targetEyeX, targetEyeY = 511;
 
 void frame(                             // Process motion for a single frame of left or right eye
   uint16_t iScale, uint8_t eyeIndex) {  // Iris scale (0-1023) passed in
@@ -852,7 +854,16 @@ void frame(                             // Process motion for a single frame of 
 
 #else  // Check the person sensor. If no faces are detected, use automous motion
 
+  static boolean eyeInMotion = false;
+  static int16_t eyeOldX = 512, eyeOldY = 512, eyeNewX = 512, eyeNewY = 512;
+  static uint32_t eyeMoveStartTime = 0L;
+  static int32_t eyeMoveDuration = 0L;
+
+  int32_t dt = t - eyeMoveStartTime;  // uS elapsed since last eye event
+
   if (eyeIndex == 0) {
+
+
     if (personSensor.read()) {
       //Serial.println("Face Found");
       // Find the closest face that is facing the camera, if any
@@ -861,7 +872,7 @@ void frame(                             // Process motion for a single frame of 
 
       for (int i = 0; i < personSensor.numFacesFound(); i++) {
         const person_sensor_face_t face = personSensor.faceDetails(i);
-        if (face.is_facing && face.box_confidence > 60) {
+        if (face.is_facing && face.box_confidence > 40) {
           int size = (face.box_right - face.box_left) * (face.box_bottom - face.box_top);
           if (size > maxSize) {
             maxSize = size;
@@ -877,80 +888,88 @@ void frame(                             // Process motion for a single frame of 
         uint16_t posY = static_cast<uint16_t>(maxFace.box_top) + ((static_cast<uint16_t>(maxFace.box_bottom) - static_cast<uint16_t>(maxFace.box_top)) / 2);
         //Serial.print("posX = "); Serial.println(posX);
         //Serial.print("posY = "); Serial.println(posY);
-        prevEyeX = eyeX = map(posX, 0, 255, 1023, 0);
-        prevEyeY = eyeY = map(posY, 0, 255, 1023, 0);
+        prevEyeX = targetEyeX = map(posX, 0, 255, 1023, 0);
+        prevEyeY = targetEyeY = map(posY, 0, 255, 1023, 0);
         //Serial.print("eyeX = "); Serial.println(eyeX);
         //Serial.print("eyeY = "); Serial.println(eyeY);
       }
-      else
-      {
-        eyeX = prevEyeX;
-        eyeY = prevEyeY;
-      }
+      // else
+      // {
+      //   targetEyeX = prevEyeX;
+      //   targetEyeY = prevEyeY;
+      // }
     } else if (personSensor.timeSinceFaceDetectedMs() > 5'000 && !autoMove) {
       //Serial.println("Enabling autoMove");
       autoMove = true;
     }
-    else
-    {
-      //Serial.println("No Face Found");
-      eyeX = prevEyeX;
-      eyeY = prevEyeY;
-    }
+    // else
+    // {
+    //   //Serial.println("No Face Found");
+    //   eyeX = prevEyeX;
+    //   eyeY = prevEyeY;
+    // }
   }
-  else
+  // else
+  // {
+  //   eyeX = prevEyeX;
+  //   eyeY = prevEyeY;
+  // }
+
+  //if (autoMove) {
+  // Autonomous X/Y eye motion
+  // Periodically initiates motion to a new random point, random speed,
+  // holds there for random period until next motion.
+
+  //Serial.println("No person sensor results found on the i2c bus");
+
+  if (!autoMove) 
   {
-    eyeX = prevEyeX;
-    eyeY = prevEyeY;
+    eyeNewX = targetEyeX;
+    eyeNewY = targetEyeY;
   }
 
-  if (autoMove) {
-    // Autonomous X/Y eye motion
-    // Periodically initiates motion to a new random point, random speed,
-    // holds there for random period until next motion.
-
-    //Serial.println("No person sensor results found on the i2c bus");
-
-    static boolean eyeInMotion = false;
-    static int16_t eyeOldX = 512, eyeOldY = 512, eyeNewX = 512, eyeNewY = 512;
-    static uint32_t eyeMoveStartTime = 0L;
-    static int32_t eyeMoveDuration = 0L;
-
-    int32_t dt = t - eyeMoveStartTime;  // uS elapsed since last eye event
-    if (eyeInMotion) {                  // Currently moving?
-      if (dt >= eyeMoveDuration) {      // Time up?  Destination reached.
-        eyeInMotion = false;            // Stop moving
-        if (eyeIndex == 0)
-          eyeMoveDuration = random(3000000);  // 0-3 sec stop
-        eyeMoveStartTime = t;                 // Save initial time of stop
-        eyeX = eyeOldX = eyeNewX;             // Save position
-        eyeY = eyeOldY = eyeNewY;
-      } else {                                               // Move time's not yet fully elapsed -- interpolate position
-        int16_t e = ease[255 * dt / eyeMoveDuration] + 1;    // Ease curve
-        eyeX = eyeOldX + (((eyeNewX - eyeOldX) * e) / 256);  // Interp X
-        eyeY = eyeOldY + (((eyeNewY - eyeOldY) * e) / 256);  // and Y
-      }
-    } else {  // Eye stopped
-      eyeX = eyeOldX;
-      eyeY = eyeOldY;
-      if (dt > eyeMoveDuration) {  // Time up?  Begin new move.
-        int16_t dx, dy;
-        uint32_t d;
-        do {  // Pick new dest in circle
-          if (eyeIndex == 0) {
-            eyeNewX = random(1024);
-            eyeNewY = random(1024);
-          }
-          dx = (eyeNewX * 2) - 1023;
-          dy = (eyeNewY * 2) - 1023;
-        } while ((d = (dx * dx + dy * dy)) > (1023 * 1023));  // Keep trying
-        if (eyeIndex == 0)
+  if (eyeInMotion) {              // Currently moving?
+    if (dt >= eyeMoveDuration) {  // Time up?  Destination reached.
+      eyeInMotion = false;        // Stop moving
+      if (eyeIndex == 0) {
+        if (autoMove)
+          eyeMoveDuration = random(3000000);
+        else
+          eyeMoveDuration = 0;
+      }                          // 0-3 sec stop
+      eyeMoveStartTime = t;      // Save initial time of stop
+      eyeX = eyeOldX = eyeNewX;  // Save position
+      eyeY = eyeOldY = eyeNewY;
+    } else {                                               // Move time's not yet fully elapsed -- interpolate position
+      int16_t e = ease[255 * dt / eyeMoveDuration] + 1;    // Ease curve
+      eyeX = eyeOldX + (((eyeNewX - eyeOldX) * e) / 256);  // Interp X
+      eyeY = eyeOldY + (((eyeNewY - eyeOldY) * e) / 256);  // and Y
+    }
+  } else {  // Eye stopped
+    eyeX = eyeOldX;
+    eyeY = eyeOldY;
+    if (dt > eyeMoveDuration) {  // Time up?  Begin new move.
+      int16_t dx, dy;
+      uint32_t d;
+      do {  // Pick new dest in circle
+        if (eyeIndex == 0 && autoMove) {
+          eyeNewX = random(1024);
+          eyeNewY = random(1024);
+        }
+        dx = (eyeNewX * 2) - 1023;
+        dy = (eyeNewY * 2) - 1023;
+      } while ((d = (dx * dx + dy * dy)) > (1023 * 1023));  // Keep trying
+      if (eyeIndex == 0) {
+        if (autoMove)
           eyeMoveDuration = random(72000, 144000);  // ~1/14 - ~1/7 sec
-        eyeMoveStartTime = t;                       // Save initial time of move
-        eyeInMotion = true;                         // Start move on next frame
+        else
+          eyeMoveDuration = 72000;
       }
+      eyeMoveStartTime = t;  // Save initial time of move
+      eyeInMotion = true;    // Start move on next frame
     }
   }
+  //}
 
 #endif  // JOYSTICK_X_PIN etc.
 
