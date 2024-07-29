@@ -42,6 +42,7 @@ typedef struct {  // Struct is defined before including config.h --
 
 #include "config.h"  // ****** CONFIGURATION IS DONE IN HERE ******
 #include "PersonSensor.h"
+#include <Servo.h>
 
 extern void user_setup(void);  // Functions in the user*.cpp files
 extern void user_loop(void);
@@ -154,6 +155,9 @@ bool receiver = false;
 PersonSensor personSensor(Wire);
 #endif
 
+ServoEasing tailServo;
+uint8_t tailPos = START_DEGREE_VALUE;
+
 // INITIALIZATION -- runs once at startup ----------------------------------
 
 // Eye index 0 setup
@@ -190,11 +194,9 @@ void setup(void) {
 
 #if defined(PERSON_SENSOR)
   Wire.begin();
-  personSensor.enableLED(false);
   if (personSensor.isPresent()) {
     Serial.println("Person Sensor detected");
-    personSensor.enableID(false);
-    
+    personSensor.enableLED(false);
     personSensor.setMode(PersonSensor::Mode::Continuous);
   } else {
     Serial.println("No Person Sensor was found!");
@@ -329,7 +331,8 @@ void setup(void) {
 #endif
 #if defined(_ADAFRUIT_ST7789H_)  // 240x240 TFT \
                                  // MAYBE TODO: HANDLE 240x240 TFT MIRRORING HERE
-    const uint8_t mirrorTFT[] = { 0x80, 0x20, 0x40, 0xE0 };
+    const uint8_t mirrorTFT[] = { ST77XX_MADCTL_MY, ST77XX_MADCTL_MV, ST77XX_MADCTL_MX, ST77XX_MADCTL_RGB };//{ 0x80, 0x20, 0x40, 0xE0 };
+    const uint8_t command = ST77XX_MADCTL_MX | ST77XX_MADCTL_MY | ST77XX_MADCTL_ML | ST77XX_MADCTL_MV | ST77XX_MADCTL_RGB;
 #elif defined(_ADAFRUIT_ST7735H_) || defined(_ADAFRUIT_ST77XXH_)  // TFT
   const uint8_t mirrorTFT[] = { 0x88, 0x28, 0x48, 0xE8 };  // Mirror+rotate
   const uint8_t mirrorTFT[] = { 0x80, 0x20, 0x40, 0xE0 };
@@ -340,7 +343,7 @@ void setup(void) {
 #else
     ST7735_MADCTL,  // Older TFT lib
 #endif
-      &mirrorTFT[eyeInfo[0].rotation & 3], 1);
+      &command, 1);
 // #else  // OLED
 //   const uint8_t rotateOLED[] = { 0x74, 0x77, 0x66, 0x65 },
 //                 mirrorOLED[] = { 0x76, 0x67, 0x64, 0x75 };  // Mirror+rotate
@@ -395,6 +398,18 @@ void setup(void) {
 #endif
 
   startTime = millis();  // For frame-rate calculation
+
+  // Servo setup
+  if (tailServo.attach(TAIL_SERVO_PIN, START_DEGREE_VALUE, DEFAULT_MICROSECONDS_FOR_0_DEGREE,
+    DEFAULT_MICROSECONDS_FOR_180_DEGREE) == INVALID_SERVO)
+  {
+    Serial.println(F("Error attaching servo"));
+  }
+  
+  tailServo.setMinMaxConstraint(19, 171);
+
+  // Button Setup
+  pinMode(HEAD_TOUCH_PIN, INPUT_PULLUP);
 }
 
 void setup1(void) {
@@ -540,7 +555,7 @@ void setup1(void) {
 #else
     ST7735_MADCTL,  // Older TFT lib
 #endif
-      &mirrorTFT[eyeInfo[0].rotation & 3], 1);
+      &mirrorTFT[eyeInfo[1].rotation & 3], 1);
 // #else  // OLED
 //   const uint8_t rotateOLED[] = { 0x74, 0x77, 0x66, 0x65 },
 //                 mirrorOLED[] = { 0x76, 0x67, 0x64, 0x75 };  // Mirror+rotate
@@ -595,6 +610,39 @@ void setup1(void) {
 #endif
 
   startTime = millis();  // For frame-rate calculation
+}
+
+int wagLength = 3000;
+bool wagging = false;
+int wagStart = -1;
+
+void wagTail()
+{
+  tailServo.setEasingType(EASE_SINE_IN_OUT);
+  tailServo.startEaseTo(180, 80);
+}
+
+// Touch Handling
+bool isTouchPressed(int pin)
+{
+  return digitalRead(pin) == HIGH;
+}
+
+void handleTouch()
+{
+  touch.isPressed = isTouchPressed(HEAD_TOUCH_PIN);
+
+  if (touch.wasPressed == false && touch.isPressed == true)
+  {
+    Serial.println("Touch pressed!");
+    wagTail();
+  }
+  else if (touch.wasPressed == true && touch.isPressed == false)
+  {
+    Serial.println("Touch released.");
+  }
+
+  touch.wasPressed = touch.isPressed;
 }
 
 
@@ -872,7 +920,7 @@ void frame(                             // Process motion for a single frame of 
 
       for (int i = 0; i < personSensor.numFacesFound(); i++) {
         const person_sensor_face_t face = personSensor.faceDetails(i);
-        if (face.is_facing && face.box_confidence > 40) {
+        if (face.is_facing && face.box_confidence > 60) {
           int size = (face.box_right - face.box_left) * (face.box_bottom - face.box_top);
           if (size > maxSize) {
             maxSize = size;
@@ -922,7 +970,7 @@ void frame(                             // Process motion for a single frame of 
 
   //Serial.println("No person sensor results found on the i2c bus");
 
-  if (!autoMove) 
+  if (!autoMove && !eyeInMotion) 
   {
     eyeNewX = targetEyeX;
     eyeNewY = targetEyeY;
@@ -935,7 +983,7 @@ void frame(                             // Process motion for a single frame of 
         if (autoMove)
           eyeMoveDuration = random(3000000);
         else
-          eyeMoveDuration = 0;
+          eyeMoveDuration = 72000;
       }                          // 0-3 sec stop
       eyeMoveStartTime = t;      // Save initial time of stop
       eyeX = eyeOldX = eyeNewX;  // Save position
@@ -1003,7 +1051,7 @@ void frame(                             // Process motion for a single frame of 
 #if defined(BLINK_PIN) && (BLINK_PIN >= 0)
             (digitalRead(BLINK_PIN) == LOW) ||  // blink or wink held...
 #endif
-            ((eyeInfo[eyeIndex].wink >= 0) && digitalRead(eyeInfo[eyeIndex].wink) == LOW))) {
+            ((eyeInfo[eyeIndex].wink >= 0) && digitalRead(eyeInfo[eyeIndex].wink) == HIGH))) {
         // Don't advance state yet -- eye is held closed instead
       } else {                                        // No buttons, or other state...
         if (++eye[eyeIndex].blink.state > DEBLINK) {  // Deblinking finished?
@@ -1016,7 +1064,7 @@ void frame(                             // Process motion for a single frame of 
     }
   } else {  // Not currently blinking...check buttons!
 #if defined(BLINK_PIN) && (BLINK_PIN >= 0)
-    if (digitalRead(BLINK_PIN) == LOW) {
+    if (digitalRead(BLINK_PIN) == HIGH) {
       // Manually-initiated blinks have random durations like auto-blink
       uint32_t blinkDuration = random(36000, 72000);
       if (eyeIndex == 0) {
@@ -1030,7 +1078,7 @@ void frame(                             // Process motion for a single frame of 
       }
     } else
 #endif
-      if ((eyeInfo[eyeIndex].wink >= 0) && (digitalRead(eyeInfo[eyeIndex].wink) == LOW)) {  // Wink!
+      if ((eyeInfo[eyeIndex].wink >= 0) && (digitalRead(eyeInfo[eyeIndex].wink) == HIGH)) {  // Wink!
       eye[eyeIndex].blink.state = ENBLINK;
       eye[eyeIndex].blink.startTime = t;
       eye[eyeIndex].blink.duration = random(45000, 90000);
@@ -1088,8 +1136,9 @@ void frame(                             // Process motion for a single frame of 
   // Pass all the derived values to the eye-rendering function:
   drawEye(eyeIndex, iScale, eyeX, eyeY, n, lThreshold);
 
-  if (eyeIndex == (NUM_EYES - 1)) {
-    user_loop();  // Call user code after rendering last eye
+  if (eyeIndex == 0) 
+  {
+    handleTouch();
   }
 }
 

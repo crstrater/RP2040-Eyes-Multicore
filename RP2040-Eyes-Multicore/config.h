@@ -49,8 +49,8 @@ eyeInfo_t eyeInfo[] = {
 #elif defined(ADAFRUIT_TRINKET_M0)
   {  0, -1, 0 }, // SINGLE EYE display-select, no wink, no rotation
 #else
-  {1, 13, 19, 18, 29, -1, 2 }, // LEFT EYE display-select and wink pins, no rotation
-  {9, 12, 11, 10, 25, -1, 2 }, // RIGHT EYE display-select and wink pins, no rotation
+  {1, 13, 19, 18, 29, -1, 1 }, // LEFT EYE display-select and wink pins, no rotation
+  {9, 12, 11, 10, 25, -1, 3 }, // RIGHT EYE display-select and wink pins, no rotation
 #endif
 };
 
@@ -163,3 +163,19 @@ eyeInfo_t eyeInfo[] = {
 #if !defined(IRIS_MAX)
   #define IRIS_MAX      720 // Iris size (0-1023) in darkest light
 #endif
+
+// Buttons/Touch Sensors
+#define HEAD_TOUCH_PIN 0
+struct touch {
+  byte wasPressed = LOW;
+  byte isPressed = LOW;
+};
+
+touch touch;
+
+// Servo Settings
+#define TAIL_SERVO_PIN 6
+#define ENABLE_EASE_SINE
+#define START_DEGREE_VALUE 19
+
+#include "ServoEasing.hpp"
