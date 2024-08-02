@@ -176,6 +176,7 @@ touch touch;
 // Servo Settings
 #define TAIL_SERVO_PIN 6
 #define ENABLE_EASE_SINE
-#define START_DEGREE_VALUE 19
+//#define ENABLE_EASE_BACK
+#define START_DEGREE_VALUE 25
 
 #include "ServoEasing.hpp"

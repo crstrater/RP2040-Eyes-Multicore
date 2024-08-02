@@ -158,6 +158,8 @@ PersonSensor personSensor(Wire);
 ServoEasing tailServo;
 uint8_t tailPos = START_DEGREE_VALUE;
 
+void TailWagPositionReachedHandler(ServoEasing *aServoEasingInstance);
+
 // INITIALIZATION -- runs once at startup ----------------------------------
 
 // Eye index 0 setup
@@ -400,13 +402,14 @@ void setup(void) {
   startTime = millis();  // For frame-rate calculation
 
   // Servo setup
-  if (tailServo.attach(TAIL_SERVO_PIN, START_DEGREE_VALUE, DEFAULT_MICROSECONDS_FOR_0_DEGREE,
-    DEFAULT_MICROSECONDS_FOR_180_DEGREE) == INVALID_SERVO)
+  if (tailServo.attach(TAIL_SERVO_PIN, START_DEGREE_VALUE, 700, 2300) == INVALID_SERVO)
   {
     Serial.println(F("Error attaching servo"));
   }
+
+  tailServo.setTargetPositionReachedHandler(TailWagPositionReachedHandler);
   
-  tailServo.setMinMaxConstraint(19, 171);
+  //tailServo.setMinMaxConstraint(19, 171);
 
   // Button Setup
   pinMode(HEAD_TOUCH_PIN, INPUT_PULLUP);
@@ -612,14 +615,42 @@ void setup1(void) {
   startTime = millis();  // For frame-rate calculation
 }
 
-int wagLength = 3000;
 bool wagging = false;
-int wagStart = -1;
+int wagMovement = 0;
 
 void wagTail()
 {
-  tailServo.setEasingType(EASE_SINE_IN_OUT);
-  tailServo.startEaseTo(180, 80);
+  if (!wagging)
+  {
+    wagging = true;
+    wagMovement = 0;
+    TailWagPositionReachedHandler(&tailServo);
+  }
+}
+
+void TailWagPositionReachedHandler(ServoEasing *aServoEasingInstance)
+{
+  switch (wagMovement)
+  {
+    case 0:
+    case 2:
+      tailServo.setEasingType(EASE_SINE_IN);
+      tailServo.startEaseTo(135, 200);
+      break;
+    case 1:
+    case 3:
+      tailServo.setEasingType(EASE_SINE_IN);
+      tailServo.startEaseTo(25, 200);
+      break;
+  }
+  
+  wagMovement++;
+  //Serial.print("wagMovement = ");
+  //Serial.println(wagMovement);
+  if (wagMovement > 4)
+  {
+    wagging = false;
+  }
 }
 
 // Touch Handling
